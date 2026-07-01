@@ -1,0 +1,37 @@
+# Virtual env / Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+.DS_Store
+
+# Secrets / local env
+.env
+.aws_env
+*.pem
+
+# Runtime / generated data
+data/stream/
+data/batch_views/
+data/speed_views/
+data/serving_views/
+data/raw/
+benchmarks/output/
+
+# Docs / report (code repo only — reports stay local)
+docs/
+
+# Terraform local state and providers (do not publish binaries/state)
+infrastructure/terraform/.terraform/
+infrastructure/terraform/*.tfstate
+infrastructure/terraform/*.tfstate.*
+infrastructure/terraform/build/
+infrastructure/terraform/.terraform.lock.hcl
+
+# Archives
+*.zip
+*.tar.gz

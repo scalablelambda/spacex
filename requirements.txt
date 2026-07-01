@@ -1,0 +1,9 @@
+boto3>=1.34.0
+requests>=2.31.0
+flask>=3.0.0
+streamlit>=1.32.0
+pandas>=2.1.0
+pytest>=8.0.0
+matplotlib>=3.8.0
+# Optional: enable with --engine pyspark (requires Java)
+# pyspark>=3.5.0
