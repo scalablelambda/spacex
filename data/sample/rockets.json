@@ -1,0 +1,50 @@
+[
+  {
+    "id": "5e9d0d95eda69955f709d1eb",
+    "name": "Falcon 1",
+    "type": "rocket",
+    "active": false,
+    "stages": 2,
+    "boosters": 0,
+    "success_rate_pct": 40,
+    "first_flight": "2006-03-24",
+    "country": "United States",
+    "company": "SpaceX"
+  },
+  {
+    "id": "5e9d0d95eda69973a809d1ec",
+    "name": "Falcon 9",
+    "type": "rocket",
+    "active": true,
+    "stages": 2,
+    "boosters": 0,
+    "success_rate_pct": 98,
+    "first_flight": "2010-06-04",
+    "country": "United States",
+    "company": "SpaceX"
+  },
+  {
+    "id": "5e9d0d95eda69974db09d1ed",
+    "name": "Falcon Heavy",
+    "type": "rocket",
+    "active": true,
+    "stages": 2,
+    "boosters": 2,
+    "success_rate_pct": 100,
+    "first_flight": "2018-02-06",
+    "country": "United States",
+    "company": "SpaceX"
+  },
+  {
+    "id": "5e9d0d96eda699382d09d1ee",
+    "name": "Starship",
+    "type": "rocket",
+    "active": true,
+    "stages": 2,
+    "boosters": 0,
+    "success_rate_pct": 50,
+    "first_flight": "2023-04-20",
+    "country": "United States",
+    "company": "SpaceX"
+  }
+]

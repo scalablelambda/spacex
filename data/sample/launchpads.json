@@ -1,0 +1,32 @@
+[
+  {
+    "id": "5e9e4502f5090995de566f86",
+    "name": "Kwajalein Atoll",
+    "locality": "Omelek Island",
+    "region": "Marshall Islands"
+  },
+  {
+    "id": "5e9e4501f509094ba4566f84",
+    "name": "CCSFS SLC 40",
+    "locality": "Cape Canaveral",
+    "region": "Florida"
+  },
+  {
+    "id": "5e9e4502f509092b78566f87",
+    "name": "VAFB SLC 4E",
+    "locality": "Vandenberg",
+    "region": "California"
+  },
+  {
+    "id": "5e9e4502f509094188566f88",
+    "name": "KSC LC 39A",
+    "locality": "Cape Canaveral",
+    "region": "Florida"
+  },
+  {
+    "id": "5e9e4502f509094188566f89",
+    "name": "Starbase Boca Chica",
+    "locality": "Boca Chica",
+    "region": "Texas"
+  }
+]
