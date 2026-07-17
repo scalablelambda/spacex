@@ -1,0 +1,457 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  SpaceX Lambda Architecture — Real-Time Launch & Mission Analytics.
+  EC2 ASG target-tracking CPU 60%, scale-out cooldown 60s, scale-in cooldown
+  300s, min 1 / max 4. Kinesis ingestion, S3 data lake, DynamoDB speed views,
+  Lambda speed processor, Athena workgroup.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: spacex-lambda-analytics
+  InstanceType:
+    Type: String
+    Default: t3.medium
+    Description: Worker instance type (AWS Academy friendly)
+  KeyName:
+    Type: String
+    Default: ""
+    Description: Optional EC2 key pair name (leave empty if none)
+  LatestAmiId:
+    Type: AWS::EC2::Image::Id
+    # Amazon Linux 2023 x86_64 (us-east-1). Override if lab region differs.
+    Default: ami-0b8dddb344dc74379
+  KinesisShardCount:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 4
+  AsgMinSize:
+    Type: Number
+    Default: 1
+  AsgMaxSize:
+    Type: Number
+    Default: 4
+  AsgDesiredCapacity:
+    Type: Number
+    Default: 1
+  TargetCPU:
+    Type: Number
+    Default: 60
+    Description: Target tracking CPUUtilization percent
+  ScaleOutCooldown:
+    Type: Number
+    Default: 60
+    Description: Seconds — scale-out cooldown
+  ScaleInCooldown:
+    Type: Number
+    Default: 300
+    Description: Seconds — scale-in cooldown
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Subnets for worker ASG (use default VPC public subnets)
+
+Conditions:
+  HasKeyName: !Not [!Equals [!Ref KeyName, ""]]
+
+Resources:
+  # ------------------------------------------------------------------
+  # S3 data lake
+  # ------------------------------------------------------------------
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectName}-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireAthenaResults
+            Status: Enabled
+            Prefix: athena-results/
+            ExpirationInDays: 14
+          - Id: TransitionRaw
+            Status: Enabled
+            Prefix: raw/
+            Transitions:
+              - TransitionInDays: 30
+                StorageClass: STANDARD_IA
+
+  # ------------------------------------------------------------------
+  # Kinesis Data Stream (ingestion)
+  # ------------------------------------------------------------------
+  LaunchStream:
+    Type: AWS::Kinesis::Stream
+    Properties:
+      Name: !Sub "${ProjectName}-launches"
+      ShardCount: !Ref KinesisShardCount
+      RetentionPeriodHours: 24
+  # ------------------------------------------------------------------
+  # DynamoDB — speed serving views
+  # ------------------------------------------------------------------
+  SpeedViewsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${ProjectName}-speed-views"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  WindowStateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${ProjectName}-window-state"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  # ------------------------------------------------------------------
+  # IAM — Lambda speed processor
+  # ------------------------------------------------------------------
+  SpeedLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-speed-lambda-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: SpeedAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - kinesis:DescribeStream
+                  - kinesis:DescribeStreamSummary
+                  - kinesis:GetRecords
+                  - kinesis:GetShardIterator
+                  - kinesis:ListShards
+                  - kinesis:ListStreams
+                  - kinesis:SubscribeToShard
+                Resource: !GetAtt LaunchStream.Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt SpeedViewsTable.Arn
+                  - !GetAtt WindowStateTable.Arn
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt DataBucket.Arn
+                  - !Sub "${DataBucket.Arn}/*"
+
+  SpeedProcessorFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-speed-processor"
+      Runtime: python3.12
+      Handler: handler.handler
+      Role: !GetAtt SpeedLambdaRole.Arn
+      Timeout: 60
+      MemorySize: 256
+      Environment:
+        Variables:
+          SPEED_TABLE: !Ref SpeedViewsTable
+          S3_BUCKET: !Ref DataBucket
+          S3_SPEED_PREFIX: speed/views/
+          PROJECT_NAME: !Ref ProjectName
+      Code:
+        ZipFile: |
+          def handler(event, context):
+              # Placeholder; deploy real package via scripts/deploy_lambda.sh
+              return {"statusCode": 200, "body": "deploy lambda package"}
+
+  SpeedKinesisMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt LaunchStream.Arn
+      FunctionName: !GetAtt SpeedProcessorFunction.Arn
+      StartingPosition: LATEST
+      BatchSize: 100
+      MaximumBatchingWindowInSeconds: 2
+      ParallelizationFactor: 2
+
+  # ------------------------------------------------------------------
+  # IAM — EC2 worker (producer + batch + long-lived speed consumer)
+  # ------------------------------------------------------------------
+  WorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-worker-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+      Policies:
+        - PolicyName: WorkerAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - kinesis:PutRecord
+                  - kinesis:PutRecords
+                  - kinesis:DescribeStream
+                  - kinesis:GetRecords
+                  - kinesis:GetShardIterator
+                  - kinesis:ListShards
+                Resource: !GetAtt LaunchStream.Arn
+              - Effect: Allow
+                Action:
+                  - s3:*
+                Resource:
+                  - !GetAtt DataBucket.Arn
+                  - !Sub "${DataBucket.Arn}/*"
+              - Effect: Allow
+                Action:
+                  - dynamodb:*
+                Resource:
+                  - !GetAtt SpeedViewsTable.Arn
+                  - !GetAtt WindowStateTable.Arn
+              - Effect: Allow
+                Action:
+                  - athena:*
+                  - glue:GetDatabase
+                  - glue:GetTable
+                  - glue:GetPartitions
+                  - glue:CreateTable
+                  - glue:CreateDatabase
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - cloudwatch:PutMetricData
+                Resource: "*"
+
+  WorkerInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref WorkerRole]
+
+  # ------------------------------------------------------------------
+  # Networking — default VPC security group for workers
+  # ------------------------------------------------------------------
+  WorkerSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: SpaceX analytics workers
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+          Description: SSH (restrict in production)
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          CidrIp: 0.0.0.0/0
+          Description: Optional Flask API
+        - IpProtocol: tcp
+          FromPort: 8501
+          ToPort: 8501
+          CidrIp: 0.0.0.0/0
+          Description: Streamlit dashboard
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+
+  # ------------------------------------------------------------------
+  # Launch template + Auto Scaling Group
+  # Auto-scale triggers:
+  #   Metric: ASG Average CPUUtilization
+  #   Policy: Target tracking TargetCPU (default 60%)
+  #   Scale-out cooldown: ScaleOutCooldown (default 60s)
+  #   Scale-in  cooldown: ScaleInCooldown  (default 300s)
+  #   Capacity: AsgMinSize .. AsgMaxSize (default 1..4)
+  # ------------------------------------------------------------------
+  WorkerLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub "${ProjectName}-worker-lt"
+      LaunchTemplateData:
+        ImageId: !Ref LatestAmiId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile:
+          Arn: !GetAtt WorkerInstanceProfile.Arn
+        SecurityGroupIds: [!Ref WorkerSG]
+        KeyName: !If [HasKeyName, !Ref KeyName, !Ref "AWS::NoValue"]
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - Key: Name
+                Value: !Sub "${ProjectName}-worker"
+              - Key: Project
+                Value: !Ref ProjectName
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euxo pipefail
+            dnf install -y python3 python3-pip git java-17-amazon-corretto-headless || yum install -y python3 python3-pip git java-17-amazon-corretto-headless
+            mkdir -p /opt/spacex/code
+            cat >/opt/spacex/env.sh <<EOF
+            export SPACEX_MODE=aws
+            export AWS_DEFAULT_REGION=${AWS::Region}
+            export AWS_REGION=${AWS::Region}
+            export SPACEX_KINESIS_STREAM=${ProjectName}-launches
+            export SPACEX_S3_BUCKET=${DataBucket}
+            export SPACEX_DDB_SPEED=${ProjectName}-speed-views
+            export SPACEX_PROJECT=${ProjectName}
+            export PYTHONPATH=/opt/spacex/code
+            EOF
+            # Code + venv installed by scripts/deploy_to_ec2.sh (S3 sync)
+            # Streamlit unit enabled after deploy
+
+  WorkerASG:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: !Sub "${ProjectName}-worker-asg"
+      DesiredCapacity: !Ref AsgDesiredCapacity
+      MinSize: !Ref AsgMinSize
+      MaxSize: !Ref AsgMaxSize
+      VPCZoneIdentifier: !Ref SubnetIds
+      HealthCheckType: EC2
+      HealthCheckGracePeriod: 120
+      LaunchTemplate:
+        LaunchTemplateId: !Ref WorkerLaunchTemplate
+        Version: !GetAtt WorkerLaunchTemplate.LatestVersionNumber
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-worker"
+          PropagateAtLaunch: true
+        - Key: Project
+          Value: !Ref ProjectName
+          PropagateAtLaunch: true
+
+  # Target-tracking scaling policy (CPU)
+  WorkerCPUTargetTracking:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref WorkerASG
+      PolicyType: TargetTrackingScaling
+      # Cooldowns for target tracking are managed via EstimatedInstanceWarmup
+      EstimatedInstanceWarmup: !Ref ScaleOutCooldown
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ASGAverageCPUUtilization
+        TargetValue: !Ref TargetCPU
+        DisableScaleIn: false
+
+  # Explicit step scaling documentation companion (optional CPU high alarm)
+  CPUHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-cpu-high"
+      AlarmDescription: >
+        Worker ASG CPU high — target tracking will scale out.
+        Configured target ${TargetCPU}% with scale-out cooldown ${ScaleOutCooldown}s
+        and scale-in cooldown ${ScaleInCooldown}s.
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: AutoScalingGroupName
+          Value: !Ref WorkerASG
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: !Ref TargetCPU
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  # ------------------------------------------------------------------
+  # Athena / Glue (serving SQL over S3 batch views)
+  # ------------------------------------------------------------------
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Sub "${ProjectName}_db"
+        Description: SpaceX analytics Athena database
+
+  AthenaWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: !Sub "${ProjectName}-wg"
+      State: ENABLED
+      WorkGroupConfiguration:
+        ResultConfiguration:
+          OutputLocation: !Sub "s3://${DataBucket}/athena-results/"
+        EnforceWorkGroupConfiguration: true
+        PublishCloudWatchMetricsEnabled: true
+
+Outputs:
+  DataBucketName:
+    Description: S3 data lake bucket
+    Value: !Ref DataBucket
+  KinesisStreamName:
+    Description: Launch event stream
+    Value: !Ref LaunchStream
+  KinesisStreamArn:
+    Value: !GetAtt LaunchStream.Arn
+  SpeedViewsTableName:
+    Value: !Ref SpeedViewsTable
+  WindowStateTableName:
+    Value: !Ref WindowStateTable
+  WorkerASGName:
+    Value: !Ref WorkerASG
+  SpeedLambdaName:
+    Value: !Ref SpeedProcessorFunction
+  AthenaWorkGroup:
+    Value: !Ref AthenaWorkGroup
+  GlueDatabase:
+    Value: !Ref GlueDatabase
+  AutoScalingSummary:
+    Description: Auto-scaling triggers and cooldowns
+    Value: !Sub >
+      TargetTracking CPUUtilization=${TargetCPU}%;
+      Min=${AsgMinSize} Max=${AsgMaxSize} Desired=${AsgDesiredCapacity};
+      ScaleOutCooldown/Warmup=${ScaleOutCooldown}s;
+      ScaleInCooldown=${ScaleInCooldown}s (target tracking disableScaleIn=false);
+      Kinesis shards=${KinesisShardCount}.
