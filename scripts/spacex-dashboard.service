@@ -1,0 +1,17 @@
+[Unit]
+Description=SpaceX Lambda Analytics Streamlit Dashboard
+After=network.target
+
+[Service]
+Type=simple
+User=ec2-user
+WorkingDirectory=/opt/spacex/code
+EnvironmentFile=-/opt/spacex/env.sh
+Environment=SPACEX_MODE=aws
+Environment=PYTHONPATH=/opt/spacex/code
+ExecStart=/opt/spacex/code/.venv/bin/streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
