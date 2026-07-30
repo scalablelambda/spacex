@@ -10,7 +10,7 @@ Scalable Lambda architecture pipeline: continuous launch-event ingestion, parall
 | Item | Value |
 |------|--------|
 | **Streamlit dashboard** | **http://50.17.115.159:8501** |
-| Elastic IP | `50.17.115.159` |
+| Elastic IP | `50.17.115.159` (re-associated to worker instance) |
 | S3 bucket | `spacex-lambda-analytics-074383490804-us-east-1` |
 | Kinesis | `spacex-lambda-analytics-launches` |
 | Athena workgroup / DB | `spacex-lambda-analytics-wg` / `spacex_lambda_analytics_db` |

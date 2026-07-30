@@ -106,8 +106,10 @@ page = st.sidebar.radio(
 st.sidebar.markdown("---")
 st.sidebar.markdown(
     "**Team**  \n"
-    "Sai Venkatesh Kumar Pilla — X25100611  \n"
-    "Samuel Satyala — X25100599"
+    "Sai Venkatesh Kumar Pilla  \n"
+    "X25100611  \n"
+    "Samuel Satyala  \n"
+    "X25100599"
 )
 
 data = refresh_bundle()
