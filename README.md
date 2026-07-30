@@ -1,6 +1,7 @@
 # Real-Time SpaceX Launch and Mission Analytics
 
 **Team:** Sai Venkatesh Kumar Pilla (X25100611) · Samuel Satyala (X25100599)  
+**Repository:** https://github.com/scalablelambda/spacex  
 **Dataset:** [SpaceX API v4](https://api.spacexdata.com/v4)
 
 Scalable Lambda architecture pipeline: continuous launch-event ingestion, parallel **batch** analytics over full history, **speed** sliding-window views over recent data, and a **serving** layer that merges both for dashboards and queries.
