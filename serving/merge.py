@@ -30,10 +30,11 @@ def _to_float(val: Any) -> float | None:
         return None
 
 
-def _to_int(val: Any) -> int:
+def _to_int(val: Any) -> int | None:
+    # Missing / unparsable values stay None so merge can distinguish "unknown" from zero.
     f = _to_float(val)
     if f is None:
-        return 0
+        return None
     return int(f)
 
 
@@ -93,9 +94,9 @@ def _speed_event_count(view: dict[str, Any] | None) -> int:
     best = 0
     for w in windows.values():
         if isinstance(w, dict):
-            best = max(best, _to_int(w.get("event_count")))
-    best = max(best, _to_int(view.get("processed_total")))
-    best = max(best, _to_int(view.get("events_in_buffer")))
+            best = max(best, _to_int(w.get("event_count")) or 0)
+    best = max(best, _to_int(view.get("processed_total")) or 0)
+    best = max(best, _to_int(view.get("events_in_buffer")) or 0)
     return best
 
 
@@ -208,6 +209,8 @@ def _interpret(hist: float | None, recent: float | None, n: Any) -> str:
     hist = _to_float(hist)
     recent = _to_float(recent)
     n_i = _to_int(n)
+    if n_i is None:
+        n_i = 0
     if hist is None and recent is None:
         return "Insufficient data from batch and speed layers."
     if recent is None or n_i < 3:
